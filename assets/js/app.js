@@ -274,23 +274,27 @@ function bindEvents() {
     renderCards();
   });
 
-  // 提交（演示：写入本地存储，真实写入需服务端中转）
+  // 提交：生成预填的 GitHub Issue 链接，访客在 GitHub 提交（国内可访问，无需中转服务）
   const input = $('#submitInput');
   input.addEventListener('input', () => { $('#charCount').textContent = `${input.value.length} / 500`; });
   $('#submitBtn').addEventListener('click', () => {
     const raw = input.value.trim();
     if (!raw) { toast('请输入内容'); input.focus(); return; }
-    const item = { id: Date.now(), raw, submittedAt: new Date().toISOString() };
-    state.pending.push(item);
-    try {
-      const local = JSON.parse(localStorage.getItem('pending_demo') || '[]');
-      local.push(item);
-      localStorage.setItem('pending_demo', JSON.stringify(local));
-    } catch (_) {}
+
+    // 标题取前 15 字，正文保留原始文本
+    const title = '提交：' + (raw.length > 13 ? raw.slice(0, 13) + '…' : raw);
+    const body = '## 原始内容\n\n' + raw + '\n\n---\n\n> 本条由网页提交入口生成，由 WorkBuddy 定时整理入库。';
+    const repo = window.ISSUE_REPO || 'Hcl321123/life-tips';
+    const url = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+
+    // 复制到剪贴板（若浏览器允许），并打开 GitHub 提交页
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(raw).catch(() => {});
+    }
+    window.open(url, '_blank', 'noopener');
     input.value = '';
     $('#charCount').textContent = '0 / 500';
-    toast('已提交到待处理队列（演示版暂存本地）');
-    renderAll();
+    toast('已打开 GitHub 提交页，请点 Submit 完成提交');
   });
 
   // 管理弹窗
