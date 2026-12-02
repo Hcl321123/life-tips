@@ -1,9 +1,9 @@
 name: 自动处理生活常识提交
 
 on:
-  # 有人新建提交 Issue 时立即处理
+  # 有人新建/重新打开提交 Issue 时立即处理
   issues:
-    types: [opened]
+    types: [opened, reopened]
   # 每天北京时间 09:00 兜底扫描一次
   schedule:
     - cron: '0 1 * * *'
@@ -27,7 +27,8 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v4
 
-      - name: 读取 Issue、加工、更新 tips.json
+      - name: 读取 Issue、校验加工、更新 tips.json
+        id: process
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -56,6 +57,8 @@ jobs:
           issues = [i for i in issues if 'pull_request' not in i]
           if not issues:
               print('没有待处理 Issue，本次跳过')
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+                  f.write('report=[]\n')
               raise SystemExit(0)
 
           # ---- 2. 读取现有 tips.json ----
@@ -63,40 +66,64 @@ jobs:
               tips = json.load(f)
 
           # ---- 3. 加工规则 ----
-          FILLER = ['哎对了', '对了', '那个', '就是', '然后', '嗯', '啊', '吧', '这种', '那种']
+          # 只清理句首语气词，避免误伤「吧台」「智能」这类正常词
+          LEADING_FILLER = ['哎对了', '对了', '那个', '就是', '然后', '嗯', '啊', '呃']
+          # 测试/无意义内容关键词（命中即丢弃）
+          TEST_WORDS = ['测试', 'test', '随便', '哈哈', '呵呵', '试试', '111', '看看能不能']
+          MIN_LEN = 5        # 归一化后最少字符数
+          MAX_LEN = 500      # 最大字符数
 
           CATEGORY = {
-              '厨房技巧': ['菜板', '切菜', '炒菜', '锅', '刀', '调味', '烤箱', '烘焙', '砧板'],
-              '饮食常识': ['橘子', '苹果', '香蕉', '吃', '喝', '食物', '水果', '蔬菜', '牛奶', '鸡蛋', '酸性'],
-              '家电使用': ['洗衣机', '空调', '冰箱', '微波炉', '电视', '电器', '插座', '充电', '热水器'],
+              '厨房技巧': ['菜板', '切菜', '炒菜', '锅', '刀', '调味', '烤箱', '烘焙', '砧板', '蒸', '煮'],
+              '饮食常识': ['橘子', '苹果', '香蕉', '吃', '喝', '食物', '水果', '蔬菜', '牛奶', '鸡蛋', '酸性', '空腹', '饭后'],
+              '家电使用': ['洗衣机', '空调', '冰箱', '微波炉', '电视', '电器', '插座', '充电', '热水器', '路由器'],
               '居家布置': ['房间', '摆放', '家具', '床', '桌子', '衣柜', '布置', '客厅', '卧室'],
-              '清洁收纳': ['清洁', '收纳', '打扫', '拖地', '洗碗', '整理', '除垢', '去污'],
-              '健康作息': ['睡眠', '睡觉', '作息', '运动', '健康', '早起', '喝水', '养生'],
-              '安全防护': ['安全', '防火', '防电', '锁', '防盗', '急救', '消防'],
+              '清洁收纳': ['清洁', '收纳', '打扫', '拖地', '洗碗', '整理', '除垢', '去污', '去渍'],
+              '健康作息': ['睡眠', '睡觉', '作息', '运动', '健康', '早起', '喝水', '养生', '午休'],
+              '安全防护': ['安全', '防火', '防电', '锁', '防盗', '急救', '消防', '燃气'],
           }
+
+          def normalize(s):
+              return re.sub(r'[\s，。！？、；：,.\-—…"\'（）()《》“”]+', '', s)
 
           def extract_raw(body):
               text = body or ''
-              m = re.search(r'## 原始内容\s*(.*?)(?:\n---|\Z)', text, re.S)
+              m = re.search(r'##\s*原始内容\s*(.*?)(?:\n---|\Z)', text, re.S)
               if m:
                   text = m.group(1)
-              text = re.sub(r'> 本条由网页提交.*', '', text)
+              text = re.sub(r'^>\s*(本条由网页提交|由飞书表单自动提交).*$', '', text, flags=re.M)
               return text.strip()
 
           def clean(text):
-              for w in FILLER:
-                  text = text.replace(w, '')
-              text = text.replace('能', '可')
-              text = re.sub(r'^[，。！？、；\s]+', '', text.strip())
-              return re.sub(r'[，。！？、；\s]+$', '', text)
+              text = text.strip()
+              while True:
+                  hit = False
+                  for w in LEADING_FILLER:
+                      if text.startswith(w):
+                          text = text[len(w):].lstrip('，。！？、； \n')
+                          hit = True
+                  if not hit:
+                      break
+              return re.sub(r'[，。！？、；\s]+$', '', text).strip()
+
+          def is_test(raw):
+              """返回丢弃原因；返回空字符串表示有效。"""
+              low = raw.lower()
+              if any(w.lower() in low for w in TEST_WORDS):
+                  return '测试或无意义内容'
+              n = normalize(raw)
+              if len(n) < MIN_LEN:
+                  return '内容过短'
+              if len(raw) > MAX_LEN:
+                  return '内容过长'
+              if not re.search(r'[\u4e00-\u9fff]', raw):
+                  return '未包含中文内容'
+              return ''
 
           def title_of(raw):
-              for w in ['最好', '应该', '建议', '记得', '可以']:
-                  raw = raw.replace(w, '')
-              parts = [s.strip() for s in re.split(r'[，。！？；]', raw) if s.strip()]
-              if not parts:
-                  return raw[:15]
-              core = max(parts, key=len)
+              parts = [s.strip() for s in re.split(r'[，。！？；：]', raw) if s.strip()]
+              core = max(parts, key=len) if parts else raw
+              core = re.sub(r'^(最好|应该|建议|记得|可以|要)', '', core)
               return core[:15]
 
           def category_of(raw):
@@ -107,51 +134,70 @@ jobs:
                       best, hits = cat, n
               return best
 
-          def is_dup(title):
-              return any(title in t['title'] or t['title'] in title for t in tips)
+          def bigrams(s):
+              return set(s[i:i+2] for i in range(len(s) - 1))
+
+          def is_dup(raw, title):
+              """归一化包含判断 + 标题二元组相似度，降低误判。"""
+              nraw, ntitle = normalize(raw), normalize(title)
+              for t in tips:
+                  nt, nc = normalize(t['title']), normalize(t['content'])
+                  if ntitle == nt or (len(ntitle) >= 4 and ntitle in nt) or (len(nt) >= 4 and nt in ntitle):
+                      return True
+                  if len(nraw) >= 8 and (nraw in nc or (len(nc) >= 8 and nc in nraw)):
+                      return True
+                  bg1, bg2 = bigrams(ntitle), bigrams(nt)
+                  if bg1 and bg2 and len(bg1 & bg2) / len(bg1 | bg2) >= 0.8:
+                      return True
+              return False
 
           # ---- 4. 逐条处理 ----
-          added, skipped = [], []
+          report = []
           base = int(datetime.datetime.now().timestamp() * 1000)
+          added = 0
           for idx, issue in enumerate(issues):
               number = issue['number']
               raw = clean(extract_raw(issue.get('body')))
-              if not raw:
-                  skipped.append((number, '空内容'))
-                  reason = '内容为空，已跳过'
-              else:
-                  title = title_of(raw)
-                  if is_dup(title):
-                      skipped.append((number, title))
-                      reason = '与已有条目重复，已跳过'
-                  else:
-                      tips.append({
-                          'id': base + idx,
-                          'title': title,
-                          'content': raw + '。',
-                          'category': category_of(raw)
-                      })
-                      added.append(title)
-                      reason = '已自动加工入库：' + title
-
-              # 在 Issue 下留评论并关闭
-              try:
-                  call(f'/repos/{REPO}/issues/{number}/comments', 'POST', {'body': reason})
-                  call(f'/repos/{REPO}/issues/{number}', 'PATCH', {'state': 'closed'})
-              except Exception as e:
-                  print(f'关闭 Issue #{number} 失败:', e)
+              reason = is_test(raw) if raw else '内容为空'
+              if reason:
+                  report.append({'number': number, 'status': 'drop', 'reason': reason, 'title': ''})
+                  print(f'#{number} 跳过：{reason}')
+                  continue
+              title = title_of(raw)
+              if is_dup(raw, title):
+                  report.append({'number': number, 'status': 'drop', 'reason': '与已有条目重复', 'title': title})
+                  print(f'#{number} 跳过：重复')
+                  continue
+              tips.append({
+                  'id': base + idx,
+                  'title': title,
+                  'content': raw + '。',
+                  'category': category_of(raw)
+              })
+              added += 1
+              report.append({'number': number, 'status': 'add', 'reason': '已入库', 'title': title})
+              print(f'#{number} 入库：{title}')
 
           # ---- 5. 写回 tips.json ----
           with open('data/tips.json', 'w', encoding='utf-8') as f:
               json.dump(tips, f, ensure_ascii=False, indent=2)
               f.write('\n')
 
-          print('本次新增:', added)
-          print('本次跳过:', skipped)
-          print('当前总条目:', len(tips))
+          # ---- 6. 输出结构化报告给后续步骤 ----
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('report<<EOF\n' + json.dumps(report, ensure_ascii=False) + '\nEOF\n')
+
+          # ---- 7. Actions 页面可视化摘要 ----
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write('## 生活常识提交处理报告\n\n')
+              f.write(f'本次新增 **{added}** 条，跳过 **{len(report) - added}** 条，当前共 **{len(tips)}** 条。\n\n')
+              f.write('| Issue | 结果 | 标题 / 原因 |\n|---|---|---|\n')
+              for r in report:
+                  f.write(f"| #{r['number']} | {r['status']} | {r['title'] or r['reason']} |\n")
           PY
 
-      - name: 提交更改
+      - name: 提交数据更改
+        id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -162,3 +208,44 @@ jobs:
             git commit -m "chore: 自动处理提交 Issue"
             git push
           fi
+
+      # 关键：只有数据成功 push 后才回写并关闭 Issue。
+      # 若上一步 push 失败，job 在此中止，Issue 保持 open，下次自动重试。
+      - name: 回写 Issue 并关闭
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPORT: ${{ steps.process.outputs.report }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request
+
+          TOKEN = os.environ['GH_TOKEN']
+          REPO  = os.environ['GITHUB_REPOSITORY']
+          API   = 'https://api.github.com'
+          report = json.loads(os.environ.get('REPORT') or '[]')
+
+          def call(path, method='GET', payload=None):
+              data = json.dumps(payload).encode('utf-8') if payload is not None else None
+              req = urllib.request.Request(
+                  API + path, data=data, method=method,
+                  headers={
+                      'Authorization': 'Bearer ' + TOKEN,
+                      'Accept': 'application/vnd.github+json',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'User-Agent': 'life-tips-bot'
+                  })
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.load(resp)
+
+          for r in report:
+              n = r['number']
+              if r['status'] == 'add':
+                  body = f"✅ 已自动加工入库：**{r['title']}**\n\n感谢投稿，内容已同步到网站。"
+              else:
+                  body = f"⚠️ 本次未入库：{r['reason']}。\n\n若为误判，可修改后重新提交。"
+              try:
+                  call(f'/repos/{REPO}/issues/{n}/comments', 'POST', {'body': body})
+                  call(f'/repos/{REPO}/issues/{n}', 'PATCH', {'state': 'closed'})
+              except Exception as e:
+                  print(f'处理 Issue #{n} 失败:', e)
+          PY
