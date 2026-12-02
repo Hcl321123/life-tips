@@ -96,70 +96,33 @@
         </div>
       </section>
 
-      <!-- 提交入口 -->
+      <!-- 提交入口：纯跳转飞书表单 -->
       <section class="submit-section glass" id="submitSection">
         <div class="submit-head">
           <div class="submit-icon" aria-hidden="true">✎</div>
           <div>
-            <h2>提交一条生活常识</h2>
-            <p>无需登录，内容进入待处理队列，整理后才会展示。</p>
+            <h2>分享一条生活常识</h2>
+            <p>打开投稿表单，微信里直接填写即可——无需登录，无需下载应用。整理后会同步到本站。</p>
           </div>
         </div>
-        <div class="submit-body">
-          <textarea id="submitInput" rows="3" maxlength="500" placeholder="例如：洗衣机最好放厕所旁边，接水管接电都方便…"></textarea>
-          <div class="submit-actions">
-            <span class="char-count" id="charCount">0 / 500</span>
-            <button class="btn btn-primary" id="submitBtn">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-              提交
-            </button>
-          </div>
-        </div>
+        <a class="btn btn-primary btn-block submit-cta" id="submitBtn"
+           href="https://my.feishu.cn/share/base/form/shrcnGzIm63Kz3Dq9JDGO7sDeVh"
+           target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 3l7 7-9.5 9.5-7-7L14 3z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          打开投稿表单
+        </a>
       </section>
 
-      <!-- 页脚（隐蔽管理入口） -->
       <footer class="footer">
-        <span>生活常识手册 · 静态演示版</span>
-        <button class="admin-entry" id="adminEntry" title="管理">管理</button>
+        <span>生活常识手册 · 日积月累</span>
       </footer>
     </main>
-  </div>
-
-  <!-- 管理入口弹窗 -->
-  <div class="modal-mask" id="adminMask" hidden>
-    <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
-      <button class="modal-close" id="adminClose" aria-label="关闭">✕</button>
-
-      <!-- 登录态 -->
-      <div class="modal-login" id="adminLogin">
-        <div class="modal-emoji">🔐</div>
-        <h2 id="adminTitle">管理入口</h2>
-        <p>请输入通用管理密码</p>
-        <input type="password" id="adminPwd" placeholder="管理密码" autocomplete="off" />
-        <p class="hint">演示版：密码校验由服务端完成，前端不保存凭证。</p>
-        <button class="btn btn-primary btn-block" id="adminLoginBtn">进入管理</button>
-        <p class="form-msg" id="adminLoginMsg"></p>
-      </div>
-
-      <!-- 管理面板 -->
-      <div class="modal-panel" id="adminPanel" hidden>
-        <div class="modal-panel-head">
-          <h2>管理面板</h2>
-          <span class="badge">演示</span>
-        </div>
-        <div class="admin-tabs">
-          <button class="tab active" data-tab="pending">待处理 (<span id="tabPendingCount">0</span>)</button>
-          <button class="tab" data-tab="trash">回收站 (<span id="tabTrashCount">0</span>)</button>
-        </div>
-        <div class="admin-list" id="adminList"><!-- 由 JS 渲染 --></div>
-        <p class="form-msg" id="adminMsg"></p>
-      </div>
-    </div>
   </div>
 
   <!-- 轻提示 -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="assets/js/config.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>

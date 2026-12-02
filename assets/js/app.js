@@ -9,8 +9,6 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const PALETTE = ['#7c83e8', '#6fc4d8', '#a78be8', '#e8a0b8', '#7fc9a0', '#e0b26a', '#8fa0e8', '#d091c8'];
 const state = {
   tips: [],
-  pending: [],
-  trash: [],
   categories: [],
   activeCategory: null,
   selectedCats: new Set(),
@@ -43,14 +41,8 @@ async function loadJson(path) {
 
 async function init() {
   try {
-    const [tips, pending, trash] = await Promise.all([
-      loadJson('data/tips.json'),
-      loadJson('data/pending.json'),
-      loadJson('data/trash.json'),
-    ]);
+    const tips = await loadJson('data/tips.json');
     state.tips = Array.isArray(tips) ? tips : [];
-    state.pending = Array.isArray(pending) ? pending : [];
-    state.trash = Array.isArray(trash) ? trash : [];
     // 分类按条目首次出现顺序聚合
     state.categories = [];
     state.tips.forEach((t) => { if (t.category && !state.categories.includes(t.category)) state.categories.push(t.category); });
@@ -183,68 +175,11 @@ function renderAll() {
   renderCards();
   renderFilterChips();
   $('#sidebarCount').textContent = `${state.tips.length} 条常识 · ${state.categories.length} 个分类`;
-  $('#tabPendingCount').textContent = state.pending.length;
-  $('#tabTrashCount').textContent = state.trash.length;
 }
 
 /* ---------- 抽屉 ---------- */
 function openDrawer() { $('#sidebar').classList.add('open'); $('#drawerMask').classList.add('show'); }
 function closeDrawer() { $('#sidebar').classList.remove('open'); $('#drawerMask').classList.remove('show'); }
-
-/* ---------- 管理面板 ---------- */
-function renderAdminList(tab) {
-  const box = $('#adminList');
-  const list = tab === 'pending' ? state.pending : state.trash;
-  if (!list.length) {
-    box.innerHTML = `<div class="admin-empty">${tab === 'pending' ? '暂无待处理内容' : '回收站为空'}</div>`;
-    return;
-  }
-  box.innerHTML = list.map((it) => {
-    if (tab === 'pending') {
-      return `<div class="admin-item">
-        <p>${escapeHtml(it.raw)}</p>
-        <div class="meta">${escapeHtml(it.submittedAt || '')} · ID ${it.id}</div>
-        <div class="row">
-          <button class="mini-btn primary" data-act="process" data-id="${it.id}">整理入库</button>
-          <button class="mini-btn danger" data-act="drop-pending" data-id="${it.id}">丢弃</button>
-        </div>
-      </div>`;
-    }
-    return `<div class="admin-item">
-      <p><strong>${escapeHtml(it.title)}</strong> · ${escapeHtml(it.category)}</p>
-      <p>${escapeHtml(it.content)}</p>
-      <div class="meta">删除于 ${escapeHtml(it.deletedAt || '')}</div>
-      <div class="row">
-        <button class="mini-btn primary" data-act="restore" data-id="${it.id}">恢复</button>
-      </div>
-    </div>`;
-  }).join('');
-
-  box.querySelectorAll('.mini-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = Number(btn.dataset.id);
-      const act = btn.dataset.act;
-      if (act === 'process') {
-        state.pending = state.pending.filter((i) => i.id !== id);
-        toast('已标记处理（演示）：正式入库需经每日整理流程');
-      } else if (act === 'drop-pending') {
-        state.pending = state.pending.filter((i) => i.id !== id);
-        toast('已丢弃该待处理条目（演示）');
-      } else if (act === 'restore') {
-        const item = state.trash.find((i) => i.id === id);
-        if (item) {
-          const { deletedAt, ...tip } = item;
-          state.tips.push(tip);
-          state.trash = state.trash.filter((i) => i.id !== id);
-          if (!state.categories.includes(tip.category)) state.categories.push(tip.category);
-          toast('已恢复到正式库（演示）');
-        }
-      }
-      renderAll();
-      renderAdminList($('.tab.active').dataset.tab);
-    });
-  });
-}
 
 /* ---------- 事件绑定 ---------- */
 function bindEvents() {
@@ -274,52 +209,9 @@ function bindEvents() {
     renderCards();
   });
 
-  // 提交：生成预填的 GitHub Issue 链接，访客在 GitHub 提交（国内可访问，无需中转服务）
-  const input = $('#submitInput');
-  input.addEventListener('input', () => { $('#charCount').textContent = `${input.value.length} / 500`; });
-  $('#submitBtn').addEventListener('click', () => {
-    const raw = input.value.trim();
-    if (!raw) { toast('请输入内容'); input.focus(); return; }
-
-    // 标题取前 15 字，正文保留原始文本
-    const title = '提交：' + (raw.length > 13 ? raw.slice(0, 13) + '…' : raw);
-    const body = '## 原始内容\n\n' + raw + '\n\n---\n\n> 本条由网页提交入口生成，由 WorkBuddy 定时整理入库。';
-    const repo = window.ISSUE_REPO || 'Hcl321123/life-tips';
-    const url = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
-
-    // 复制到剪贴板（若浏览器允许），并打开 GitHub 提交页
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(raw).catch(() => {});
-    }
-    window.open(url, '_blank', 'noopener');
-    input.value = '';
-    $('#charCount').textContent = '0 / 500';
-    toast('已打开 GitHub 提交页，请点 Submit 完成提交');
-  });
-
-  // 管理弹窗
-  const mask = $('#adminMask');
-  $('#adminEntry').addEventListener('click', () => { mask.hidden = false; $('#adminPwd').focus(); });
-  const closeAdmin = () => { mask.hidden = true; $('#adminLogin').hidden = false; $('#adminPanel').hidden = true; $('#adminPwd').value = ''; $('#adminLoginMsg').textContent = ''; };
-  $('#adminClose').addEventListener('click', closeAdmin);
-  mask.addEventListener('click', (e) => { if (e.target === mask) closeAdmin(); });
-
-  $('#adminLoginBtn').addEventListener('click', () => {
-    if (!$('#adminPwd').value.trim()) {
-      const m = $('#adminLoginMsg'); m.textContent = '请输入密码'; m.classList.add('error'); return;
-    }
-    // 静态演示版不做真实校验；凭证校验应由服务端完成
-    $('#adminLogin').hidden = true;
-    $('#adminPanel').hidden = false;
-    renderAdminList($('.tab.active').dataset.tab);
-    toast('已进入管理面板（演示）');
-  });
-
-  $$('.tab').forEach((tab) => tab.addEventListener('click', () => {
-    $$('.tab').forEach((t) => t.classList.remove('active'));
-    tab.classList.add('active');
-    renderAdminList(tab.dataset.tab);
-  }));
+  // 提交入口：纯跳转飞书表单（HTML 里已是 <a>，这里仅用配置覆盖 href，便于日后换地址）
+  const submitBtn = $('#submitBtn');
+  if (submitBtn && window.FORM_URL) submitBtn.href = window.FORM_URL;
 }
 
 document.addEventListener('DOMContentLoaded', () => { bindEvents(); init(); });
