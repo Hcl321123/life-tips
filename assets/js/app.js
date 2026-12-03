@@ -212,6 +212,13 @@ function bindEvents() {
   // 提交入口：纯跳转飞书表单（HTML 里已是 <a>，这里仅用配置覆盖 href，便于日后换地址）
   const submitBtn = $('#submitBtn');
   if (submitBtn && window.FORM_URL) submitBtn.href = window.FORM_URL;
+
+  // 删除入口：配了链接才显示，未配置时保持隐藏，避免死链
+  const deleteBtn = $('#deleteBtn');
+  if (deleteBtn && window.DELETE_FORM_URL) {
+    deleteBtn.href = window.DELETE_FORM_URL;
+    deleteBtn.hidden = false;
+  }
 }
 
 document.addEventListener('DOMContentLoaded', () => { bindEvents(); init(); });
