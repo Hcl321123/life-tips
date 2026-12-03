@@ -115,6 +115,9 @@ jobs:
           GENERIC_TITLES = {'生活', '常识', '小技巧', '方法', '技巧', '分享',
                             '记录', '生活常识', '小知识', '生活小常识'}
 
+          # 删除指令前缀：表单里填「删除：标题关键词」即可远程删条目，无需打开 GitHub
+          DELETE_PREFIXES = ['删除：', '删除:', '删掉：', '删掉:']
+
           def ai_polish(raw):
               """调用 OpenAI 兼容接口润色；未配置密钥或调用失败时返回 None。"""
               key = os.environ.get('AI_API_KEY', '')
@@ -241,10 +244,36 @@ jobs:
           report = []
           base = int(datetime.datetime.now().timestamp() * 1000)
           added = 0
+          deleted = 0
           ai_used = 0
           for idx, issue in enumerate(issues):
               number = issue['number']
               raw = clean(extract_raw(issue.get('body')))
+
+              # 删除指令：在普通校验之前识别，格式「删除：标题关键词」
+              delete_hit = next((p for p in DELETE_PREFIXES if raw.startswith(p)), None)
+              if delete_hit:
+                  keyword = raw[len(delete_hit):].strip()
+                  if len(keyword) < 2:
+                      report.append({'number': number, 'status': 'drop', 'reason': '删除关键词过短（至少2字）', 'title': keyword, 'source': '指令'})
+                      print(f'#{number} 删除指令无效：关键词过短')
+                  else:
+                      matched = [t for t in tips if keyword in t['title'] or keyword in t['content']]
+                      if not matched:
+                          report.append({'number': number, 'status': 'drop', 'reason': '未找到匹配条目', 'title': keyword, 'source': '指令'})
+                          print(f'#{number} 删除指令：未找到「{keyword}」')
+                      elif len(matched) > 3:
+                          report.append({'number': number, 'status': 'drop', 'reason': f'匹配到 {len(matched)} 条，请提供更精确的关键词', 'title': keyword, 'source': '指令'})
+                          print(f'#{number} 删除指令：匹配过多')
+                      else:
+                          matched_ids = {t['id'] for t in matched}
+                          tips[:] = [t for t in tips if t['id'] not in matched_ids]
+                          deleted += 1
+                          removed = '、'.join(t['title'] for t in matched)
+                          report.append({'number': number, 'status': 'delete', 'reason': '已删除', 'title': removed, 'source': '指令'})
+                          print(f'#{number} 已删除：{removed}')
+                  continue
+
               reason = is_test(raw) if raw else '内容为空'
               if reason:
                   report.append({'number': number, 'status': 'drop', 'reason': reason, 'title': '', 'source': '-'})
@@ -288,7 +317,8 @@ jobs:
               f.write('## 生活常识提交处理报告\n\n')
               ai_on = '已启用' if os.environ.get('AI_API_KEY') else '未配置（全部走规则式）'
               f.write(f'AI 润色：{ai_on}；本次 AI 处理 **{ai_used}** 条。\n\n')
-              f.write(f'本次新增 **{added}** 条，跳过 **{len(report) - added}** 条，当前共 **{len(tips)}** 条。\n\n')
+              skipped = len(report) - added - deleted
+              f.write(f'本次新增 **{added}** 条，删除 **{deleted}** 条，跳过 **{skipped}** 条，当前共 **{len(tips)}** 条。\n\n')
               f.write('| Issue | 来源 | 结果 | 标题 / 原因 |\n|---|---|---|---|\n')
               for r in report:
                   f.write(f"| #{r['number']} | {r.get('source', '-')} | {r['status']} | {r['title'] or r['reason']} |\n")
@@ -339,6 +369,8 @@ jobs:
               n = r['number']
               if r['status'] == 'add':
                   body = f"✅ 已自动加工入库：**{r['title']}**\n\n感谢投稿，内容已同步到网站。"
+              elif r['status'] == 'delete':
+                  body = f"🗑️ 已按指令删除条目：**{r['title']}**\n\n网站已同步更新。"
               else:
                   body = f"⚠️ 本次未入库：{r['reason']}。\n\n若为误判，可修改后重新提交。"
               try:
@@ -347,3 +379,4 @@ jobs:
               except Exception as e:
                   print(f'处理 Issue #{n} 失败:', e)
           PY
+
