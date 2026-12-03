@@ -12,4 +12,4 @@ window.FORM_URL = 'https://my.feishu.cn/share/base/form/shrcnGzIm63Kz3Dq9JDGO7sD
 /* DELETE_FORM_URL：删除请求表单链接（独立飞书表单）。
    创建好「删除请求」表单后，把它分享出来的链接填到这里即可。
    未填写时，网页上的删除入口会自动隐藏，避免出现死链。 */
-window.DELETE_FORM_URL = '';
+window.DELETE_FORM_URL = 'https://my.feishu.cn/share/base/form/shrcnFK8e3ppRKjB1bZacCntFhf';
